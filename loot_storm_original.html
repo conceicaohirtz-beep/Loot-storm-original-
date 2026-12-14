@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>LOOT STORM</title>
+<style>
+:root{--cyan:#54f6ff;--purple:#9b5cff;--pink:#ff4fd8;--dark:#080817}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--dark);color:white;font-family:Arial,sans-serif}
+button{border:2px solid var(--cyan);background:linear-gradient(135deg,#25104d,#101a38);color:white;font-weight:900;letter-spacing:1px;padding:13px 18px;border-radius:10px;cursor:pointer;box-shadow:0 0 14px #54f6ff55}
+button:active{transform:scale(.96);background:#452080}
+#game{position:fixed;inset:0}canvas{display:block}
+.panel{position:fixed;z-index:5;background:#080817eF;border:1px solid var(--cyan);box-shadow:0 0 25px #6a3dff77;border-radius:16px;padding:20px}
+#menu{inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 45%,#3a176d99,#070713f5 65%);text-align:center}
+#menuBox{width:min(92vw,520px)}h1{font-size:clamp(42px,10vw,76px);margin:0 0 5px;color:#fff;text-shadow:0 0 8px var(--cyan),0 0 25px var(--purple);font-style:italic}
+.sub{color:var(--cyan);letter-spacing:5px;margin:0 0 25px;font-weight:bold}
+.menuButtons{display:grid;grid-template-columns:1fr 1fr;gap:12px}.menuButtons button:first-child{grid-column:span 2;background:linear-gradient(90deg,#6b26d9,#087b9d);font-size:20px}
+#hud{position:fixed;z-index:3;inset:0;pointer-events:none;display:none}
+.hudbox{position:absolute;background:#080817bb;border:1px solid #54f6ff99;border-radius:9px;padding:9px 12px;text-shadow:0 1px 3px black;font-weight:bold}
+#stats{top:12px;left:12px;line-height:1.7}#weapon{top:12px;right:12px;text-align:right}
+#help{bottom:12px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:12px;color:#b8faff}
+#cross{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:25px;color:#bfffff;text-shadow:0 0 8px cyan}
+#notice{position:absolute;top:22%;left:50%;transform:translateX(-50%);font-weight:bold;color:#ffe66d;text-shadow:0 2px 5px black;text-align:center}
+#overlay{inset:0;display:none;align-items:center;justify-content:center;text-align:center}
+#overlay .content{max-width:520px;width:90%}
+#overlay h2{color:var(--cyan);font-size:30px}
+#overlay p{line-height:1.5;color:#ddd}
+#mobile{position:fixed;z-index:4;bottom:24px;left:18px;right:18px;display:none;justify-content:space-between;pointer-events:none}
+.pad{display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,48px);gap:5px;pointer-events:auto}
+.pad button,.actions button{padding:0;min-width:48px;min-height:46px;font-size:18px;opacity:.85;touch-action:none}
+.pad .up{grid-column:2}.pad .left{grid-column:1;grid-row:2}.pad .down{grid-column:2;grid-row:2}.pad .right{grid-column:3;grid-row:2}
+.actions{display:flex;align-items:end;gap:8px;pointer-events:auto}.actions button{font-size:12px;padding:5px}
+.small{font-size:12px;color:#aaa}
+@media(max-width:700px){#mobile{display:flex}#help{bottom:145px;font-size:10px}.panel{padding:16px}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="menu" class="panel">
+ <div id="menuBox">
+  <h1>LOOT STORM</h1><p class="sub">SOBREVIVA. EXPLORE. CONQUISTE.</p>
+  <div class="menuButtons">
+   <button onclick="startGame('battle')">JOGAR</button>
+   <button onclick="showPanel('LOJA')">LOJA</button>
+   <button onclick="showPanel('INVENTÁRIO')">INVENTÁRIO</button>
+   <button onclick="showPanel('CONFIGURAÇÕES')">CONFIGURAÇÕES</button>
+   <button onclick="showPanel('MINIGAMES')">MINIGAMES</button>
+  </div>
+  <p class="small">Protótipo 3D para navegador • progresso salvo neste dispositivo</p>
+ </div>
+</div>
+<div id="overlay" class="panel"><div class="content"><h2 id="overlayTitle"></h2><p id="overlayText"></p><div id="overlayButtons"></div></div></div>
+<div id="hud">
+ <div id="stats" class="hudbox">❤️ <span id="hp">100</span><br>🪙 <span id="coins">0</span><br>🏆 <span id="score">0</span><br>🤖 <span id="bots">8</span></div>
+ <div id="weapon" class="hudbox"><span id="weaponName">PISTOLA</span><br>🔸 <span id="ammo">12</span> / <span id="reserve">48</span><br><span class="small">1/2/3 trocar • R recarregar</span></div>
+ <div id="cross">+</div><div id="notice"></div>
+ <div id="help" class="hudbox">WASD mover • Mouse mirar/disparar • E abrir baú • R recarregar • ESC menu</div>
+</div>
+<div id="mobile">
+ <div class="pad">
+  <button class="up" data-key="w">▲</button><button class="left" data-key="a">◀</button><button class="down" data-key="s">▼</button><button class="right" data-key="d">▶</button>
+ </div>
+ <div class="actions"><button id="fireBtn">ATIRAR</button><button id="lootBtn">BAÚ</button></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+let scene,camera,renderer,clock,player,ground,keys={},bots=[],chests=[],bullets=[],targets=[];
+let running=false,mode='battle',hp=100,coins=0,score=0,ammo=12,reserve=48,weapon=0,reloadTimer=0,fireCooldown=0,noticeTimer=0;
+const weapons=[
+ {name:'PISTOLA',mag:12,damage:25,rate:.32},
+ {name:'RIFLE',mag:30,damage:13,rate:.12},
+ {name:'ESCOPETA',mag:6,damage:12,rate:.65}
+];
+let inventory=JSON.parse(localStorage.getItem('lootStormInventory')||'[]');
+let owned=JSON.parse(localStorage.getItem('lootStormOwned')||'["Padrão"]');
+let sceneReady=false;
+const $=id=>document.getElementById(id);
+function init(){
+ if(sceneReady)return;sceneReady=true;
+ scene=new THREE.Scene();scene.background=new THREE.Color(0x11152c);scene.fog=new THREE.Fog(0x11152c,35,105);
+ camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,250);
+ renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));$('game').appendChild(renderer.domElement);
+ clock=new THREE.Clock();
+ scene.add(new THREE.HemisphereLight(0x9bcaff,0x29203c,1.5));
+ const sun=new THREE.DirectionalLight(0xffffff,1.3);sun.position.set(15,30,10);scene.add(sun);
+ const floorMat=new THREE.MeshStandardMaterial({color:0x26334a,roughness:1});
+ ground=new THREE.Mesh(new THREE.PlaneGeometry(180,180),floorMat);ground.rotation.x=-Math.PI/2;ground.position.y=-.15;scene.add(ground);
+ const grid=new THREE.GridHelper(180,45,0x367b91,0x30405c);grid.position.y=-.12;scene.add(grid);
+ // Ilha de sobrevivência com estruturas coloridas e árvores estilizadas
+ for(let i=0;i<36;i++){let x=(Math.random()-.5)*130,z=(Math.random()-.5)*130;if(Math.abs(x)<10&&Math.abs(z)<10)continue;
+  let h=2+Math.random()*5,box=new THREE.Mesh(new THREE.BoxGeometry(3+Math.random()*4,h,3+Math.random()*4),new THREE.MeshStandardMaterial({color:[0x37435c,0x4a315f,0x31535a][i%3]}));box.position.set(x,h/2,z);scene.add(box);
+  let roof=new THREE.Mesh(new THREE.ConeGeometry(2.8,2,4),new THREE.MeshStandardMaterial({color:0x8b4de0}));roof.position.set(x,h+1,z);roof.rotation.y=Math.PI/4;scene.add(roof);
+ }
+ for(let i=0;i<45;i++){let x=(Math.random()-.5)*145,z=(Math.random()-.5)*145;if(Math.abs(x)<12&&Math.abs(z)<12)continue;
+  let trunk=new THREE.Mesh(new THREE.CylinderGeometry(.25,.4,2,6),new THREE.MeshStandardMaterial({color:0x65442d}));trunk.position.set(x,1,z);scene.add(trunk);
+  let crown=new THREE.Mesh(new THREE.ConeGeometry(1.6,4,7),new THREE.MeshStandardMaterial({color:0x1e805d}));crown.position.set(x,3.5,z);scene.add(crown);
+ }
+ player=new THREE.Group();
+ let body=new THREE.Mesh(new THREE.CapsuleGeometry(.55,.9,4,8),new THREE.MeshStandardMaterial({color:0x36d9e8}));body.position.y=1.05;player.add(body);
+ let head=new THREE.Mesh(new THREE.SphereGeometry(.38,12,10),new THREE.MeshStandardMaterial({color:0xffc69a}));head.position.y=1.85;player.add(head);scene.add(player);
+ camera.position.set(0,8,11);camera.lookAt(0,0,0);
+ window.addEventListener('resize',resize);
+ renderer.domElement.addEventListener('pointerdown',()=>{if(running)shoot()});
+ animate();
+}
+function resize(){if(!renderer)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)}
+function clearEntities(){for(const a of [...bots,...chests,...bullets,...targets])scene.remove(a.mesh||a);bots=[];chests=[];bullets=[];targets=[]}
+function spawnBot(x,z){let g=new THREE.Group();let m=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.8,4,7),new THREE.MeshStandardMaterial({color:0xff5c85}));m.position.y=.95;g.add(m);let h=new THREE.Mesh(new THREE.SphereGeometry(.32,10,8),new THREE.MeshStandardMaterial({color:0xffd2b0}));h.position.y=1.7;g.add(h);g.position.set(x,0,z);scene.add(g);bots.push({mesh:g,hp:60,speed:1.6+Math.random()*.7,alive:true});}
+function spawnChest(x,z){let g=new THREE.Group();let b=new THREE.Mesh(new THREE.BoxGeometry(1.2,.7,.8),new THREE.MeshStandardMaterial({color:0xc47b25,metalness:.3}));b.position.y=.45;g.add(b);let lid=new THREE.Mesh(new THREE.BoxGeometry(1.25,.22,.85),new THREE.MeshStandardMaterial({color:0xffd04a,metalness:.4}));lid.position.y=.9;g.add(lid);g.position.set(x,0,z);scene.add(g);chests.push({mesh:g,opened:false,rarity:Math.random()});}
+function startGame(which){
+ init();mode=which;clearEntities();hp=100;score=0;ammo=weapons[weapon].mag;reserve=48;coins=Number(localStorage.getItem('lootStormCoins')||0);player.position.set(0,0,0);
+ const count=which==='training'?0:which==='waves'?5:8;for(let i=0;i<count;i++)spawnBot((Math.random()-.5)*48,(Math.random()-.5)*48);
+ for(let i=0;i<(which==='training'?0:12);i++)spawnChest((Math.random()-.5)*65,(Math.random()-.5)*65);
+ if(which==='training'){for(let i=0;i<10;i++){let t=new THREE.Mesh(new THREE.CylinderGeometry(.65,.65,.18,16),new THREE.MeshStandardMaterial({color:0xffd34d,emissive:0x553300}));t.position.set((i-4.5)*4,.9,-15-Math.random()*5);scene.add(t);targets.push(t)}}
+ $('menu').style.display='none';$('overlay').style.display='none';$('hud').style.display='block';running=true;updateHud();say(which==='training'?'TREINAMENTO: acerte os 10 alvos!':which==='waves'?'SOBREVIVÊNCIA: aguente as ondas!':'BATTLE ROYALE: encontre loot e sobreviva!');
+}
+function showPanel(name){
+ $('overlayTitle').textContent=name;$('overlay').style.display='flex';$('overlayButtons').innerHTML='';
+ let txt='';
+ if(name==='LOJA'){txt='Moedas: '+coins+'. Skins cosméticas disponíveis:';['Neon (+0)','Guardião (40 moedas)','Explorador (70 moedas)'].forEach((s,i)=>addPanelButton(s,()=>{let cost=i===1?40:i===2?70:0;if(owned.includes(s.split(' ')[0]))return say('Você já possui essa skin.');if(coins<cost)return say('Moedas insuficientes!');coins-=cost;owned.push(s.split(' ')[0]);save();updateHud();say('Skin desbloqueada!')}));}
+ else if(name==='INVENTÁRIO'){txt='Itens coletados: '+(inventory.length?inventory.join(', '):'nenhum ainda')+'. Skins: '+owned.join(', ')+'.';}
+ else if(name==='CONFIGURAÇÕES'){txt='Controles: WASD ou setas para mover, mouse ou botão ATIRAR para disparar. No celular use os controles na tela. O progresso é salvo neste aparelho.';addPanelButton('VOLTAR AO MENU',backMenu);}
+ else {txt='Escolha um minigame:';addPanelButton('CAMPO DE TREINAMENTO',()=>startGame('training'));addPanelButton('SOBREVIVÊNCIA POR ONDAS',()=>startGame('waves'));addPanelButton('EXPLORAÇÃO LIVRE',()=>startGame('free'));}
+ $('overlayText').textContent=txt;addPanelButton('FECHAR',()=>$('overlay').style.display='none');
+}
+function addPanelButton(label,fn){let b=document.createElement('button');b.textContent=label;b.style.margin='6px';b.onclick=fn;$('overlayButtons').appendChild(b)}
+function backMenu(){running=false;$('hud').style.display='none';$('overlay').style.display='none';$('menu').style.display='flex'}
+function say(t){$('notice').textContent=t;noticeTimer=2.2}
+function updateHud(){$('hp').textContent=Math.max(0,Math.ceil(hp));$('coins').textContent=coins;$('score').textContent=score;$('bots').textContent=bots.filter(b=>b.alive).length;$('weaponName').textContent=weapons[weapon].name;$('ammo').textContent=ammo;$('reserve').textContent=reserve}
+function save(){localStorage.setItem('lootStormCoins',coins);localStorage.setItem('lootStormInventory',JSON.stringify(inventory));localStorage.setItem('lootStormOwned',JSON.stringify(owned))}
+function switchWeapon(n){weapon=n;ammo=Math.min(ammo,weapons[weapon].mag);updateHud();say('Equipado: '+weapons[weapon].name)}
+function reload(){if(reloadTimer>0||ammo===weapons[weapon].mag||reserve<=0)return;reloadTimer=1.1;say('RECARREGANDO...')}
+function shoot(){if(!running||fireCooldown>0||reloadTimer>0)return;if(ammo<=0){say('SEM MUNIÇÃO! Aperte R');return}ammo--;fireCooldown=weapons[weapon].rate;
+ let dir=new THREE.Vector3();camera.getWorldDirection(dir);dir.y=0;dir.normalize();let origin=player.position.clone();origin.y=1.2;
+ let mesh=new THREE.Mesh(new THREE.SphereGeometry(.13,7,6),new THREE.MeshBasicMaterial({color:0x7fffff}));mesh.position.copy(origin);scene.add(mesh);bullets.push({mesh,dir,life:1.1,damage:weapons[weapon].damage});
+ // Acerto assistido no alvo mais próximo da direção frontal
+ let candidates=bots.filter(b=>b.alive).map(b=>({b,d:b.mesh.position.clone().sub(player.position)})).filter(o=>{let d=o.d.clone().normalize();return o.d.length()<22&&d.dot(dir)>.72}).sort((a,b)=>a.d.length()-b.d.length());
+ if(candidates.length){let b=candidates[0].b;b.hp-=weapons[weapon].damage;if(b.hp<=0){b.alive=false;scene.remove(b.mesh);score++;coins+=5;save();say('BOT DESATIVADO +5 moedas');if(mode==='waves'&&bots.every(x=>!x.alive)){for(let i=0;i<5+Math.floor(score/3);i++)spawnBot((Math.random()-.5)*50,(Math.random()-.5)*50);say('NOVA ONDA!')}}}
+ let near=targets.find(t=>t.position.distanceTo(player.position)<25);if(near){scene.remove(near);targets.splice(targets.indexOf(near),1);score++;say('ALVO ACERTADO!')}
+ updateHud();
+}
+function openChest(){if(!running)return;let c=chests.find(c=>!c.opened&&c.mesh.position.distanceTo(player.position)<3.8);if(!c){say('Chegue perto de um baú para abrir.');return}c.opened=true;scene.remove(c.mesh);let r=c.rarity,item;if(r>.93){item='ITEM LENDÁRIO';coins+=35;reserve+=30}else if(r>.72){item='ITEM ÉPICO';coins+=20;reserve+=24}else if(r>.4){item='ITEM RARO';hp=Math.min(100,hp+25);reserve+=18}else{item='ITEM COMUM';hp=Math.min(100,hp+12);reserve+=12}inventory.push(item);save();updateHud();say('BAÚ ABERTO: '+item+'!')}
+function animate(){requestAnimationFrame(animate);let dt=Math.min(clock.getDelta(),.04);if(running)update(dt);renderer.render(scene,camera)}
+function update(dt){
+ if(fireCooldown>0)fireCooldown-=dt;if(reloadTimer>0){reloadTimer-=dt;if(reloadTimer<=0){let need=weapons[weapon].mag-ammo,take=Math.min(need,reserve);ammo+=take;reserve-=take;updateHud();say('RECARREGADO!')}}
+ let forward=0,side=0;if(keys.w||keys.arrowup)forward++;if(keys.s||keys.arrowdown)forward--;if(keys.a||keys.arrowleft)side--;if(keys.d||keys.arrowright)side++;
+ let v=new THREE.Vector3(side,0,-forward);if(v.length()>0){v.normalize();player.position.addScaledVector(v,dt*8);player.rotation.y=Math.atan2(v.x,v.z)}
+ player.position.x=THREE.MathUtils.clamp(player.position.x,-82,82);player.position.z=THREE.MathUtils.clamp(player.position.z,-82,82);
+ for(let b of bots){if(!b.alive)continue;let d=player.position.clone().sub(b.mesh.position);let len=d.length();if(len>1.7){d.normalize();b.mesh.position.addScaledVector(d,b.speed*dt);b.mesh.rotation.y=Math.atan2(d.x,d.z)}else{hp-=8*dt;if(hp<=0){hp=0;running=false;say('FIM DE JOGO! Pontuação: '+score);setTimeout(()=>{backMenu();$('overlayTitle').textContent='FIM DE JOGO';$('overlayText').textContent='Pontuação: '+score+' • Moedas: '+coins;$('overlay').style.display='flex';addPanelButton('JOGAR NOVAMENTE',()=>startGame('battle'))},700)}}}
+ for(let b of bullets){b.mesh.position.addScaledVector(b.dir,dt*35);b.life-=dt;if(b.life<=0)scene.remove(b.mesh)}bullets=bullets.filter(b=>b.life>0);
+ let desired=new THREE.Vector3(player.position.x,7.5,player.position.z+9);camera.position.lerp(desired,.09);camera.lookAt(player.position.x,0,player.position.z-3);
+ if(noticeTimer>0){noticeTimer-=dt;if(noticeTimer<=0)$('notice').textContent=''}
+ updateHud();
+}
+window.addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==='e')openChest();if(e.key.toLowerCase()==='r')reload();if(['1','2','3'].includes(e.key))switchWeapon(Number(e.key)-1);if(e.key==='Escape'){if(running)backMenu();else $('overlay').style.display='none'}});
+window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+document.querySelectorAll('[data-key]').forEach(b=>{let k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+$('fireBtn').addEventListener('pointerdown',e=>{e.preventDefault();shoot()});$('lootBtn').addEventListener('pointerdown',e=>{e.preventDefault();openChest()});
+init();
+</script>
+</body>
+</html>
